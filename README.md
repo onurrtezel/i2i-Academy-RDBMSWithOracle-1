@@ -1,5 +1,16 @@
 # i2i Academy - RDBMS with Oracle (i2i-Academy-RDBMSWithOracle-1)
 
+## Project Purpose and Scope
+This project is developed as part of the i2i Academy training program. The primary objective is to demonstrate the fundamentals of Relational Databases by orchestrating an **Oracle Database XE (21c)** via Docker and implementing a **Spring Boot Java REST API** client. 
+
+The scope of this project includes:
+- **Local Environment:** Docker-compose setup for Oracle XE and Spring Boot.
+- **Database Migration:** Automated schema and package creation using **Liquibase**.
+- **PL/SQL Implementation:** Advanced PL/SQL package (`BOOK_OPERATIONS`) for parsing raw strings into XML/JSON, enforcing business validations, exception handling, inserting data into normalized tables (`AUTHORS`, `PUBLISHERS`, `BOOKS`), and triggering row-level audit logs (`AUDIT_LOGS`).
+- **Java Implementation:** Exposing RESTful endpoints (`POST /api/books/import` and `GET /api/books`) to execute the PL/SQL procedures and fetch the normalized data as a JSON array using Oracle JDBC driver.
+
+---
+
 ## 3.1.1. Theoretical Knowledge
 
 ### 1. What are the major differences between Relational and Non-Relational databases?
