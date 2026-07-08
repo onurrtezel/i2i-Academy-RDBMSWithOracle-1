@@ -9,6 +9,32 @@ The scope of this project includes:
 - **PL/SQL Implementation:** Advanced PL/SQL package (`BOOK_OPERATIONS`) for parsing raw strings into XML/JSON, enforcing business validations, exception handling, inserting data into normalized tables (`AUTHORS`, `PUBLISHERS`, `BOOKS`), and triggering row-level audit logs (`AUDIT_LOGS`).
 - **Java Implementation:** Exposing RESTful endpoints (`POST /api/books/import` and `GET /api/books`) to execute the PL/SQL procedures and fetch the normalized data as a JSON array using Oracle JDBC driver.
 
+## How to Run
+
+1. Ensure you have Docker and Docker Compose installed on your system.
+2. Clone the repository and navigate to the project directory.
+3. Start the application and the Oracle database using Docker Compose:
+   ```bash
+   docker compose up --build -d
+   ```
+4. The Oracle Database (XEPDB1) will start on port `1521` and the Spring Boot application will start on port `8080`. Note that the Spring Boot application will wait for the database to be healthy before starting. Liquibase will automatically create the tables and PL/SQL packages.
+
+## How to Test
+
+You can test the application using the following cURL commands.
+
+**1. Import Data (POST Request):**
+```bash
+curl -X POST http://localhost:8080/api/books/import \
+-H "Content-Type: text/plain" \
+-d "Yuzuklerin Efendisi;J.R.R. Tolkien;Allen and Unwin|1984;George Orwell;Secker and Warburg|Simyaci;Paulo Coelho;Can Yayinlari"
+```
+
+**2. Fetch Data (GET Request):**
+```bash
+curl -s http://localhost:8080/api/books
+```
+
 ---
 
 ## 3.1.1. Theoretical Knowledge
