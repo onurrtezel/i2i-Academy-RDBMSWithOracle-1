@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <changeSet id="create-package-spec" author="i2i">
+        <createProcedure>
+            CREATE OR REPLACE PACKAGE BOOK_OPERATIONS AS
+                FUNCTION parse_to_xml(p_raw_data IN CLOB) RETURN CLOB;
+                FUNCTION parse_to_json(p_raw_data IN CLOB) RETURN CLOB;
+                PROCEDURE insert_books(p_xml_data IN CLOB, p_json_data IN CLOB);
+                PROCEDURE fetch_books(p_cursor OUT SYS_REFCURSOR);
+            END BOOK_OPERATIONS;
+        </createProcedure>
+        <rollback>
+            DROP PACKAGE BOOK_OPERATIONS;
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

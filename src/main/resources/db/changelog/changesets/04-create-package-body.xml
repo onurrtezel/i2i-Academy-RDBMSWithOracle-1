@@ -1,0 +1,262 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <changeSet id="create-package-body" author="i2i">
+        <createProcedure>
+            CREATE OR REPLACE PACKAGE BODY BOOK_OPERATIONS AS
+
+                -- Private helper function to split fields
+                FUNCTION split_field(p_str CLOB, p_delim VARCHAR2, p_pos NUMBER) RETURN VARCHAR2 IS
+                    v_start NUMBER;
+                    v_end NUMBER;
+                BEGIN
+                    IF p_str IS NULL OR DBMS_LOB.GETLENGTH(p_str) = 0 THEN
+                        RETURN NULL;
+                    END IF;
+
+                    IF p_pos = 1 THEN
+                        v_start := 1;
+                    ELSE
+                        v_start := DBMS_LOB.INSTR(p_str, p_delim, 1, p_pos - 1);
+                        IF v_start = 0 THEN
+                            RETURN NULL;
+                        END IF;
+                        v_start := v_start + LENGTH(p_delim);
+                    END IF;
+
+                    v_end := DBMS_LOB.INSTR(p_str, p_delim, v_start, 1);
+                    IF v_end = 0 THEN
+                        RETURN DBMS_LOB.SUBSTR(p_str, 32767, v_start);
+                    ELSE
+                        RETURN DBMS_LOB.SUBSTR(p_str, v_end - v_start, v_start);
+                    END IF;
+                END split_field;
+
+                -- Public function to parse to XML
+                FUNCTION parse_to_xml(p_raw_data IN CLOB) RETURN CLOB IS
+                    v_xml CLOB;
+                    v_book_row VARCHAR2(32767);
+                    v_title VARCHAR2(255);
+                    v_author VARCHAR2(255);
+                    v_publisher VARCHAR2(255);
+                    v_row_idx NUMBER := 1;
+                BEGIN
+                    IF p_raw_data IS NULL OR DBMS_LOB.GETLENGTH(p_raw_data) = 0 THEN
+                        RETURN '&lt;books&gt;&lt;/books&gt;';
+                    END IF;
+
+                    DBMS_LOB.CREATETEMPORARY(v_xml, TRUE);
+                    DBMS_LOB.WRITEAPPEND(v_xml, 7, '&lt;books&gt;');
+
+                    LOOP
+                        v_book_row := split_field(p_raw_data, '|', v_row_idx);
+                        EXIT WHEN v_book_row IS NULL OR LENGTH(v_book_row) = 0;
+
+                        v_title := split_field(v_book_row, ';', 1);
+                        v_author := split_field(v_book_row, ';', 2);
+                        v_publisher := split_field(v_book_row, ';', 3);
+
+                        DBMS_LOB.WRITEAPPEND(v_xml, 6, '&lt;book&gt;');
+                        IF v_title IS NOT NULL THEN
+                            DBMS_LOB.WRITEAPPEND(v_xml, LENGTH(v_title) + 15, '&lt;title&gt;' || DBMS_XMLGEN.CONVERT(v_title) || '&lt;/title&gt;');
+                        END IF;
+                        IF v_author IS NOT NULL THEN
+                            DBMS_LOB.WRITEAPPEND(v_xml, LENGTH(v_author) + 17, '&lt;author&gt;' || DBMS_XMLGEN.CONVERT(v_author) || '&lt;/author&gt;');
+                        END IF;
+                        IF v_publisher IS NOT NULL THEN
+                            DBMS_LOB.WRITEAPPEND(v_xml, LENGTH(v_publisher) + 23, '&lt;publisher&gt;' || DBMS_XMLGEN.CONVERT(v_publisher) || '&lt;/publisher&gt;');
+                        END IF;
+                        DBMS_LOB.WRITEAPPEND(v_xml, 7, '&lt;/book&gt;');
+
+                        v_row_idx := v_row_idx + 1;
+                    END LOOP;
+
+                    DBMS_LOB.WRITEAPPEND(v_xml, 8, '&lt;/books&gt;');
+                    RETURN v_xml;
+                END parse_to_xml;
+
+                -- Public function to parse to JSON
+                FUNCTION parse_to_json(p_raw_data IN CLOB) RETURN CLOB IS
+                    v_json CLOB;
+                    v_book_row VARCHAR2(32767);
+                    v_title VARCHAR2(255);
+                    v_author VARCHAR2(255);
+                    v_publisher VARCHAR2(255);
+                    v_row_idx NUMBER := 1;
+                    v_temp_str VARCHAR2(32767);
+                BEGIN
+                    IF p_raw_data IS NULL OR DBMS_LOB.GETLENGTH(p_raw_data) = 0 THEN
+                        RETURN '[]';
+                    END IF;
+
+                    DBMS_LOB.CREATETEMPORARY(v_json, TRUE);
+                    DBMS_LOB.WRITEAPPEND(v_json, 1, '[');
+
+                    LOOP
+                        v_book_row := split_field(p_raw_data, '|', v_row_idx);
+                        EXIT WHEN v_book_row IS NULL OR LENGTH(v_book_row) = 0;
+
+                        v_title := split_field(v_book_row, ';', 1);
+                        v_author := split_field(v_book_row, ';', 2);
+                        v_publisher := split_field(v_book_row, ';', 3);
+
+                        IF v_row_idx > 1 THEN
+                            DBMS_LOB.WRITEAPPEND(v_json, 1, ',');
+                        END IF;
+
+                        v_temp_str := '{' ||
+                            '"title":"' || REPLACE(REPLACE(v_title, '\', '\\'), '"', '\"') || '",' ||
+                            '"author":"' || REPLACE(REPLACE(v_author, '\', '\\'), '"', '\"') || '",' ||
+                            '"publisher":"' || REPLACE(REPLACE(v_publisher, '\', '\\'), '"', '\"') || '"' ||
+                            '}';
+
+                        DBMS_LOB.WRITEAPPEND(v_json, LENGTH(v_temp_str), v_temp_str);
+                        v_row_idx := v_row_idx + 1;
+                    END LOOP;
+
+                    DBMS_LOB.WRITEAPPEND(v_json, 1, ']');
+                    RETURN v_json;
+                END parse_to_json;
+
+                -- Public procedure to insert books
+                PROCEDURE insert_books(p_xml_data IN CLOB, p_json_data IN CLOB) IS
+                    v_author_id NUMBER;
+                    v_publisher_id NUMBER;
+                BEGIN
+                    -- 1. Process XML books
+                    IF p_xml_data IS NOT NULL AND DBMS_LOB.GETLENGTH(p_xml_data) > 0 AND p_xml_data != '&lt;books&gt;&lt;/books&gt;' THEN
+                        BEGIN
+                            FOR r IN (
+                                SELECT xt.title, xt.author, xt.publisher
+                                FROM XMLTABLE('/books/book' PASSING XMLTYPE(p_xml_data)
+                                     COLUMNS
+                                         title VARCHAR2(255) PATH 'title',
+                                         author VARCHAR2(255) PATH 'author',
+                                         publisher VARCHAR2(255) PATH 'publisher'
+                                ) xt
+                            ) LOOP
+                                -- Business logic validations
+                                IF r.title IS NULL OR LENGTH(TRIM(r.title)) = 0 OR
+                                   r.author IS NULL OR LENGTH(TRIM(r.author)) = 0 OR
+                                   r.publisher IS NULL OR LENGTH(TRIM(r.publisher)) = 0 THEN
+                                    RAISE_APPLICATION_ERROR(-20101, 'Business Rule Violation: Title, Author, and Publisher must not be empty.');
+                                END IF;
+
+                                -- Author handling
+                                BEGIN
+                                    INSERT INTO AUTHORS (name) VALUES (TRIM(r.author)) RETURNING id INTO v_author_id;
+                                EXCEPTION
+                                    WHEN DUP_VAL_ON_INDEX THEN
+                                        SELECT id INTO v_author_id FROM AUTHORS WHERE name = TRIM(r.author);
+                                END;
+
+                                -- Publisher handling
+                                BEGIN
+                                    INSERT INTO PUBLISHERS (name) VALUES (TRIM(r.publisher)) RETURNING id INTO v_publisher_id;
+                                EXCEPTION
+                                    WHEN DUP_VAL_ON_INDEX THEN
+                                        SELECT id INTO v_publisher_id FROM PUBLISHERS WHERE name = TRIM(r.publisher);
+                                END;
+
+                                -- Book insertion
+                                BEGIN
+                                    INSERT INTO BOOKS (title, author_id, publisher_id)
+                                    VALUES (TRIM(r.title), v_author_id, v_publisher_id);
+                                EXCEPTION
+                                    WHEN DUP_VAL_ON_INDEX THEN
+                                        NULL; -- Duplicate book in XML, ignore
+                                END;
+                            END LOOP;
+                        EXCEPTION
+                            WHEN OTHERS THEN
+                                IF SQLCODE = -20101 THEN
+                                    RAISE;
+                                ELSE
+                                    RAISE_APPLICATION_ERROR(-20102, 'Failed to parse or insert XML data: ' || SQLERRM);
+                                END IF;
+                        END;
+                    END IF;
+
+                    -- 2. Process JSON books
+                    IF p_json_data IS NOT NULL AND DBMS_LOB.GETLENGTH(p_json_data) > 0 AND p_json_data != '[]' THEN
+                        BEGIN
+                            FOR r IN (
+                                SELECT jt.title, jt.author, jt.publisher
+                                FROM JSON_TABLE(p_json_data, '$[*]'
+                                     COLUMNS
+                                         title VARCHAR2(255) PATH '$.title',
+                                         author VARCHAR2(255) PATH '$.author',
+                                         publisher VARCHAR2(255) PATH '$.publisher'
+                                ) jt
+                            ) LOOP
+                                -- Business logic validations
+                                IF r.title IS NULL OR LENGTH(TRIM(r.title)) = 0 OR
+                                   r.author IS NULL OR LENGTH(TRIM(r.author)) = 0 OR
+                                   r.publisher IS NULL OR LENGTH(TRIM(r.publisher)) = 0 THEN
+                                    RAISE_APPLICATION_ERROR(-20101, 'Business Rule Violation: Title, Author, and Publisher must not be empty.');
+                                END IF;
+
+                                -- Author handling
+                                BEGIN
+                                    INSERT INTO AUTHORS (name) VALUES (TRIM(r.author)) RETURNING id INTO v_author_id;
+                                EXCEPTION
+                                    WHEN DUP_VAL_ON_INDEX THEN
+                                        SELECT id INTO v_author_id FROM AUTHORS WHERE name = TRIM(r.author);
+                                END;
+
+                                -- Publisher handling
+                                BEGIN
+                                    INSERT INTO PUBLISHERS (name) VALUES (TRIM(r.publisher)) RETURNING id INTO v_publisher_id;
+                                EXCEPTION
+                                    WHEN DUP_VAL_ON_INDEX THEN
+                                        SELECT id INTO v_publisher_id FROM PUBLISHERS WHERE name = TRIM(r.publisher);
+                                END;
+
+                                -- Book insertion
+                                BEGIN
+                                    INSERT INTO BOOKS (title, author_id, publisher_id)
+                                    VALUES (TRIM(r.title), v_author_id, v_publisher_id);
+                                EXCEPTION
+                                    WHEN DUP_VAL_ON_INDEX THEN
+                                        NULL; -- Duplicate book in JSON, ignore
+                                END;
+                            END LOOP;
+                        EXCEPTION
+                            WHEN OTHERS THEN
+                                IF SQLCODE = -20101 THEN
+                                    RAISE;
+                                ELSE
+                                    RAISE_APPLICATION_ERROR(-20103, 'Failed to parse or insert JSON data: ' || SQLERRM);
+                                END IF;
+                        END;
+                    END IF;
+
+                EXCEPTION
+                    WHEN OTHERS THEN
+                        ROLLBACK;
+                        RAISE;
+                END insert_books;
+
+                -- Public procedure to fetch all books
+                PROCEDURE fetch_books(p_cursor OUT SYS_REFCURSOR) IS
+                BEGIN
+                    OPEN p_cursor FOR
+                        SELECT b.id, b.title, a.name AS author_name, p.name AS publisher_name
+                        FROM BOOKS b
+                        JOIN AUTHORS a ON b.author_id = a.id
+                        JOIN PUBLISHERS p ON b.publisher_id = p.id
+                        ORDER BY b.id;
+                END fetch_books;
+
+            END BOOK_OPERATIONS;
+        </createProcedure>
+        <rollback>
+            DROP PACKAGE BODY BOOK_OPERATIONS;
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

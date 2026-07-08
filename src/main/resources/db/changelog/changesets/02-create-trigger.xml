@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-3.8.xsd">
+
+    <changeSet id="create-trigger" author="i2i">
+        <createProcedure>
+            CREATE OR REPLACE TRIGGER TRG_BOOKS_AUDIT
+            AFTER INSERT ON BOOKS
+            FOR EACH ROW
+            BEGIN
+                INSERT INTO AUDIT_LOGS (book_id, book_title, action, db_user)
+                VALUES (:NEW.id, :NEW.title, 'INSERT', USER);
+            END;
+        </createProcedure>
+        <rollback>
+            DROP TRIGGER TRG_BOOKS_AUDIT;
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
